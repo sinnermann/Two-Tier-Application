@@ -10,7 +10,7 @@ This project focuses on creating a VPC within the AWS environment for the projec
 
 - Establish a VPC that offers enhanced security and network isolation for AWS resources.
 - Create public subnets for resources that need internet access and private subnets for resources that require restricted access.
-- Ensure that the VPC design aligns with best practices for security and scalability.
+- Ensure the VPC design aligns with best practices for security and scalability.
 
 ### Let’s Start with Creating the VPC:
 
@@ -213,9 +213,3 @@ This project focuses on creating a VPC within the AWS environment for the projec
    - Select existing security group (`Two-Tier-Project-SecGroup`).
 
 ![EC2 Network Settings](images/netSettings.png)
-
-7. And here is our instance running:
-
-![EC2 Instance Running](images/ourInstance.png)
-
----
