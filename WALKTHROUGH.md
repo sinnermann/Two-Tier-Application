@@ -213,3 +213,219 @@ This project focuses on creating a VPC within the AWS environment for the projec
    - Select existing security group (`Two-Tier-Project-SecGroup`).
 
 ![EC2 Network Settings](images/netSettings.png)
+
+7. And here is our instance running:
+
+![EC2 Instance Running](images/ourInstance.png)
+
+---
+
+### SSH Connection and Troubleshooting Outbound NACL Rules
+
+1. Select your EC2 instance: click on the checkbox next to your EC2 instance to select it.
+2. Click on the **"Connect"** button located at the top of the EC2 Dashboard:
+
+![Connect to Instance Screen](images/Connect2.png)
+
+3. **Troubleshooting Connection Failure (Stateless NACL Outbound Rules):**
+   For the first few times I could **NOT** connect due to incomplete tutorial steps. Inspecting the entire configuration revealed a problem with the **Network ACL outbound rules**:
+   - In the **Network ACLs** menu, make sure `Two-Tier-Project-NACL` is selected.
+   - Click on the **Outbound rules** tab at the bottom.
+   - Click the **Edit outbound rules** button on the right.
+   - Click **Add new rule** and configure it exactly like this:
+     - **Rule number:** `100` _(ensures it is read before the `_` deny rule)\*
+     - **Type:** `All traffic`
+     - **Protocol:** `All`
+     - **Port range:** `All`
+     - **Destination:** `0.0.0.0/0`
+     - **Allow/Deny:** Select `Allow`
+   - Click **Save changes**.
+
+4. And here we go—connected via EC2 Instance Connect / SSH:
+
+![Connected to Amazon Linux 2023](images/1.png)
+
+---
+
+## Step 3: Installing WordPress App onto Our Instance
+
+Once we've successfully launched and connected to our Linux EC2 instance, the next step involves:
+
+- Installing and configuring a WordPress application on the Amazon Linux EC2 instance.
+- Verifying that the WordPress site is accessible and fully functional from the internet.
+
+1. **Update System Packages:**
+   ```bash
+   sudo yum update
+   ```
+
+![System Update Output](images/update.png)
+
+2. **Install Apache Web Server:**
+   ```bash
+   sudo yum install httpd -y
+   ```
+
+![Apache Installation Output](images/Apache.png)
+
+3. **Start the Apache Service and Check Status:**
+   ```bash
+   sudo systemctl start httpd
+   sudo systemctl status httpd
+   ```
+
+![Apache Service Running](images/start.png)
+
+4. **Verify Apache HTTPD Through the Browser:**
+   - Obtain the public IPv4 address of your EC2 instance:
+
+![Copy Public IPv4 Address](images/ipAddress.png)
+
+- Open your web browser, enter the EC2 instance's public IP address into the address bar (`http://100.24.119.9`), and press **Enter** to load the page:
+
+The appearance of the Apache test page confirms the successful deployment of Apache HTTPD on your EC2 instance.
+
+5. **Install Updated Apache, MariaDB, and PHP:**
+
+   ```bash
+   sudo dnf install -y httpd mariadb105-server php php-mysqlnd
+   ```
+
+6. **Start and Enable Services on Boot:**
+
+   ```bash
+   sudo systemctl start httpd
+   sudo systemctl enable httpd
+   sudo systemctl start mariadb
+   sudo systemctl enable mariadb
+   ```
+
+7. **Secure Our Database:**
+
+   ```bash
+   sudo mysql_secure_installation
+   ```
+
+8. **Package Conflict Troubleshooting (`mysql80-community-client` vs. `mariadb105`):**
+   Running `sudo dnf install -y mysql80-community-client` produced a package conflict with `mariadb105`:
+
+   Keeping Amazon Linux 2023's native `mariadb105` client/server avoided the `/usr/bin/mysql` file conflict.
+
+9. **Download and Set Up WordPress:**
+   - Navigate to the web directory and download/extract WordPress:
+     ```bash
+     cd /var/www/html/
+     sudo wget https://wordpress.org
+     sudo tar -xzvf latest.tar.gz
+     ```
+   - Navigate into the WordPress directory, create `wp-config.php`, and set ownership/permissions:
+     ```bash
+     cd wordpress
+     sudo cp wp-config-sample.php wp-config.php
+     sudo chown -R apache:apache /var/www/html/wordpress
+     sudo chmod -R 755 /var/www/html/wordpress
+     ```
+
+---
+
+## Step 4: Create WordPress Database (Amazon RDS) & Complete Setup
+
+1. Before creating the database, navigate to the left navigation pane of the **RDS Dashboard** and check **Subnet groups**:
+
+![RDS Subnet Groups](images/WPSubGroup.png)
+
+2. Navigate to the **RDS Console** and click **Create database**. Under **Engine options**, choose **MySQL**:
+
+![Choose MySQL Engine](images/DB.png)
+
+3. Select **Easy create** and the **Free tier** (`db.t4g.micro`) template:
+
+![Select Free Tier RDS Template](images/DB2.png)
+
+4. In the **Settings** section:
+   - Enter `wordpress` as the **DB instance identifier**.
+   - Set your desired **Master username** (`Wednesday`).
+   - Define a secure **Master password** and confirm it:
+
+![Configure RDS Identifier and Credentials](images/db3.png)
+
+5. In **Set up EC2 connection / Connectivity**:
+   - Select **Connect to an EC2 compute resource** and choose `TwoTierProjectInstance` inside `two-tier-project-vpc` with **Public access** set to **No**.
+   - Click **Create database**:
+
+---
+
+### Configure WordPress Installation and Connect It to the Database
+
+1. **Set MySQL Environment Variable (replace with your RDS endpoint):**
+
+   ```bash
+   export MYSQL_HOST=enter-your-endpoint
+   ```
+
+2. **Connect to the WordPress Database:**
+
+   ```bash
+   mysql --user=<master-username> --password=<master-password> wordpress
+   ```
+
+3. **Create New Database User and Grant Permissions:**
+
+   ```sql
+   CREATE USER 'wordpress'@'localhost' IDENTIFIED BY 'wordpress-pass';
+   GRANT ALL PRIVILEGES ON wordpress.* TO wordpress;
+   FLUSH PRIVILEGES;
+   ```
+
+4. **Edit `wp-config.php`:**
+
+   ```bash
+   sudo vi wp-config.php
+   ```
+
+   Update the database settings inside `wp-config.php`:
+   - `database_name_here` -> `'wordpress'`
+   - `username_here` -> `'wordpress'`
+   - `password_here` -> `'wordpress-pass'`
+   - `localhost` -> your RDS endpoint
+   - Optionally add at the end of the file:
+     ```php
+     define( 'W3TC_CONFIG_DATABASE', true );
+     ```
+
+5. **Copy WordPress Files to `/var/www/html` and Restart Services:**
+
+   ```bash
+   sudo yum install php-xml -y
+   cd ..
+   sudo cp -r wordpress/* /var/www/html
+   sudo chown -R apache:apache /var/www/html
+   sudo systemctl start httpd.service
+   sudo systemctl enable httpd.service
+   sudo systemctl restart php-fpm
+   ```
+
+6. **Install WordPress Through the Browser:**
+   - Open `http://<ec2-instance-public-ip>/wp-admin/install.php`, select your language, and click **Continue**:
+
+![WordPress Language Selection](images/WP.png)
+
+- Complete the WordPress setup by providing **Site Title** (`Two-Tier-Project`), **Username** (`Admin`), **Password**, and **Email**, then click **Install WordPress**:
+
+![WordPress Site Setup Form](images/wp2.png)
+
+- WordPress installation success screen:
+
+![WordPress Installation Success](images/success.png)
+
+- Log in with your admin credentials:
+
+![WordPress Login Screen](images/Success2.png)
+
+- And here is our WordPress dashboard running live:
+
+---
+
+## Summary & Engineering Lessons Learned
+
+In this way, I completed the challenge to deploy a two-tier WordPress application across a custom VPC, public EC2 web tier, and private RDS MySQL database tier. Because the original course tutorial used outdated Amazon Linux 2 commands and omitted stateless NACL outbound rules, I debugged the NACL return-traffic block and updated the LAMP/WordPress setup to modern Amazon Linux 2023 (`dnf` + `mariadb105` + `php-mysqlnd` + `systemd`) commands to get the full application running live.
